@@ -1,5 +1,6 @@
-# Earth Renew — 小学5・6年生向け SDGs 学習ゲーム
-
+# Earth Renew — 小学5・6年生向け SDGs 学習アプリ
+## アクセス
+https://komaaaaa0311.github.io/earth-renew-vite/
 ## 起動方法 (Windows / VS Code)
 1. ZIPを解凍し、`earth-renew-vite` フォルダをVS Codeで開く。
 2. Node.js 22 LTSを用意する（Node.js 22系推奨）。
