@@ -1,5 +1,5 @@
-export type Progress = { points: number; correct: number; attempts: number; mastered: string[]; wrong: string[] };
-export const initialProgress: Progress = { points: 0, correct: 0, attempts: 0, mastered: [], wrong: [] };
+export type Progress = { trees?: number; points: number; correct: number; attempts: number; mastered: string[]; wrong: string[] };
+export const initialProgress: Progress = { trees: 0, points: 0, correct: 0, attempts: 0, mastered: [], wrong: [] };
 const storageKey = 'earth-renew-kids-v2';
 export const stages = [
   { name: '町', en: 'THE TOWN', description: 'ごみを減らし、緑と澄んだ空を取り戻そう。', color: '#c17d48' },
@@ -24,9 +24,16 @@ export const saveProgress = (progress: Progress): boolean => {
   catch { return false; }
 };
 export const recordAnswer = (p: Progress, id: string, isCorrect: boolean): Progress => ({
+  trees: p.trees??0,
   points: p.points + (isCorrect ? 10 : 0),
   correct: p.correct + (isCorrect ? 1 : 0),
   attempts: p.attempts + 1,
   mastered: isCorrect ? [...new Set([...p.mastered, id])] : p.mastered,
   wrong: isCorrect ? p.wrong.filter(x => x !== id) : [...new Set([...p.wrong, id])],
 });
+
+export const balance=(p:Progress)=>Math.max(0,p.points-totalPoints)-(p.trees??0)*30;
+export function plant(p:Progress):Progress{
+  if(balance(p)<30)throw Error('insufficient');
+  return {...p,trees:(p.trees??0)+1};
+}

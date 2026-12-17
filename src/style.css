@@ -3,3 +3,35 @@
 @media(max-width:900px){.game-grid{grid-template-columns:1fr}.main-content{padding-top:24px}.landscape{min-height:0}.quiz-card h2{min-height:0}.goal-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:520px){.site-header{height:64px;padding:0 4%}.brand{font-size:21px;gap:6px}.brand-icon{width:33px;height:33px}.brand small{font-size:7px;letter-spacing:1.1px}.header-right{gap:8px}.save-label{font-size:10px}.text-button{font-size:11px;padding:6px 9px}.main-content{padding:20px 4% 10px}.intro{align-items:center;gap:8px;margin-bottom:18px}.intro h1{font-size:25px}.intro p{font-size:11px}.mobile-break{display:block}.points{min-width:94px;padding-left:10px}.points small{font-size:9px}.points div span{font-size:31px}.points b{font-size:10px}.stage-nav{gap:5px}.stage-tab{padding:8px 6px;gap:5px;border-radius:9px;flex-wrap:wrap}.stage-index{width:24px;height:24px;font-size:9px}.stage-name{font-size:13px}.stage-name small{font-size:7px;letter-spacing:.4px}.stage-status{font-size:9px;margin-left:29px;line-height:1}.scene-title{padding:15px}.scene-title h2{font-size:19px}.percent strong{font-size:32px}.scene-bottom{padding:14px 15px}.progress-caption{font-size:10px}.quiz-card{padding:17px}.quiz-card h2{font-size:18px;margin-bottom:14px}.bottom-strip{gap:8px;grid-template-columns:1fr 1fr}.bottom-strip>div+div{padding-left:10px}.bottom-strip .bottom-message{display:none}.bottom-strip strong{font-size:20px}.goal-grid{grid-template-columns:1fr}.learning{padding:16px}.eyebrow{font-size:9px;letter-spacing:1.2px}}@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
 .shrink-0{flex-shrink:0}.min-w-0{min-width:0}
 button{font-family:inherit}.quiz-card h2{line-height:1.65}.choice{line-height:1.6}.feedback p{line-height:1.75}
+
+.transfer{margin:22px auto;padding:16px;background:white;color:#174f42;border:1px solid #c8ddd3;border-radius:16px;line-height:1.65}
+.transfer summary{cursor:pointer;font-weight:700}
+.transfer label,.transfer p{display:block;margin:14px 0 6px;font-size:15px}
+.transfer textarea{display:block;width:100%;box-sizing:border-box;max-width:540px;font:16px monospace;word-break:break-all;padding:10px;height:86px;border:1px solid #84a99a;border-radius:8px}
+.transfer button{background:#175647;color:white;padding:10px 16px;border-radius:10px;cursor:pointer}
+.transfer button:disabled{opacity:.55}
+.account,.garden,.welcome{display:flex;align-items:center;justify-content:space-between;gap:18px}
+.account{justify-content:flex-end;flex-wrap:wrap;margin:0 0 18px;color:#486456;font-size:13px;gap:10px}
+.account button:first-child{margin-right:auto}
+.welcome,.garden{background:var(--white);border:1px solid var(--line);border-radius:24px;padding:clamp(20px,3.4vw,48px)}
+.welcome>div:first-child{flex:4}
+.welcome h1{font-size:clamp(30px,3.3vw,50px);line-height:1.35;letter-spacing:-.05em;margin:16px 0}
+.welcome p,.garden p{color:#4b685d;margin:6px 0 14px}
+.welcome button{font-size:18px;max-width:320px;padding:16px 22px;margin:24px 0 12px;border-radius:14px}
+.preview{flex:6;position:relative;overflow:hidden;border-radius:20px}
+.preview .landscape{min-height:0}
+.preview small{position:absolute;bottom:10px;right:10px;padding:4px 10px;background:#fffdf7eb;border-radius:20px}
+.garden{background:#e4efdb;margin-top:22px;padding-block:24px}
+.garden h2{margin:4px 0}
+.garden button{width:auto;margin-left:auto}
+.garden button:disabled{background:#dde5d8;color:#516452}
+.grove{font-size:26px;text-align:right;max-width:340px;overflow-wrap:anywhere;margin-bottom:8px}
+[role=alert]{background:#ffead4;color:#8c341a;padding:14px}
+@media(max-width:760px){
+.welcome,.garden{flex-direction:column;align-items:stretch;gap:14px}
+.garden button,.welcome button{width:100%;max-width:none;justify-content:center}
+.grove{text-align:left}
+.account{justify-content:space-between;font-size:12px}
+.welcome h1{margin:10px 0}
+.welcome button{margin:16px 0 8px}
+}
