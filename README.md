@@ -1,7 +1,6 @@
+# 実際の公開URL
+
 # めぶく（MEBUKU）の更新方法
-
-
-
 ## まず試す
 
 ZIP を展開し、既存の earth-renew-vite リポジトリに中身を上書きしてください。.git はそのまま残します。Node.js 22 で npm ci、npm run dev を実行し、表示された URL を開きます。npm run build で公開用ファイルを作れます。公開先は /earth-renew-vite/ を想定しています。GitHub Pages の公開元を GitHub Actions に設定し、main に反映すると同梱のワークフローが動きます。
