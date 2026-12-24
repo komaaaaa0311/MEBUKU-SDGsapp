@@ -15,7 +15,7 @@ if (
 
 export default defineConfig({
   plugins: [react()],
-  base: '/earth-renew-vite/',
+  base: '/MEBUKU-SDGsapp/',
   server: {
     port: 3000,
     strictPort: true,
