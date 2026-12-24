@@ -1,6 +1,13 @@
+<<<<<<< HEAD
 # めぶく（MEBUKU）｜SDGsクイズ
 
 [公開サイトを開く](https://komaaaaa0311.github.io/MEBUKU-SDGsapp/)
+=======
+# 実際の公開URL
+https://komaaaaa0311.github.io/MEBUKU-SDGsapp/
+# めぶく（MEBUKU）の更新方法
+## まず試す
+>>>>>>> 65b53548f37cc7788f3ec13bfcf4fbe965f6814c
 
 ## 開発と公開
 
