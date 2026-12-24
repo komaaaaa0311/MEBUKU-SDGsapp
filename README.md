@@ -1,9 +1,19 @@
-# 実際の公開URL
+# めぶく（MEBUKU）｜SDGsクイズ
 
-# めぶく（MEBUKU）の更新方法
-## まず試す
+[公開サイトを開く](https://komaaaaa0311.github.io/MEBUKU-SDGsapp/)
 
-ZIP を展開し、既存の earth-renew-vite リポジトリに中身を上書きしてください。.git はそのまま残します。Node.js 22 で npm ci、npm run dev を実行し、表示された URL を開きます。npm run build で公開用ファイルを作れます。公開先は /earth-renew-vite/ を想定しています。GitHub Pages の公開元を GitHub Actions に設定し、main に反映すると同梱のワークフローが動きます。
+## 開発と公開
+
+リポジトリは `MEBUKU-SDGsapp`、npm パッケージは `mebuku-sdgs-app` です。
+
+1. プロジェクトのルートで `npm ci` を実行します。
+2. `npm run dev` で起動し、[ローカルのめぶく](http://localhost:3000/MEBUKU-SDGsapp/) を開きます。
+3. `npm run build` で型検査を行い、公開用ファイルを `dist/` に生成します。
+4. GitHub Pages の公開元を GitHub Actions に設定すると、main への push で「Deploy MEBUKU to GitHub Pages」が実行されます。CI の Node.js は 22 系です。
+
+公開パスは大文字・小文字を含めて `/MEBUKU-SDGsapp/` です。変更時には `vite.config.ts` の base、`check-browser.cjs` の basePath、上記リンクと開発用 URL を一緒に確認してください。
+
+学習記録の互換性のため、ブラウザ保存キー、Firestore のコレクション名、引き継ぎコードの形式は旧版から維持しています。
 
 ## 新版への移行
 
@@ -39,7 +49,7 @@ Node 24 以降で node check-progress.mjs を実行します。Windows で標準
 
 ## ローカル動作確認
 
-npm run dev で起動後、ゲストの「保存」→「開発用コード」に MAX を入力します。ログイン中は http://localhost:3000/earth-renew-vite/?test=MAX を直接開くこともできます。MAX は全回復、TOWN / RIVER / FOREST / MOUNTAIN / OCEAN は各エリアの回復10 PT前です。全コードで9,999どんぐりと復習3問を用意します。再読み込みで初期状態に戻り、通常の端末記録とGoogleには保存しません。開発サーバーのループバックアドレス限定です。
+npm run dev で起動後、ゲストの「保存」→「開発用コード」に MAX を入力します。ログイン中は http://localhost:3000/MEBUKU-SDGsapp/?test=MAX を直接開くこともできます。MAX は全回復、TOWN / RIVER / FOREST / MOUNTAIN / OCEAN は各エリアの回復10 PT前です。全コードで9,999どんぐりと復習3問を用意します。再読み込みで初期状態に戻り、通常の端末記録とGoogleには保存しません。開発サーバーのループバックアドレス限定です。
 
 ## 公開設定と秘密情報
 

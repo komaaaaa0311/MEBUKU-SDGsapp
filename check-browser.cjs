@@ -3,9 +3,14 @@ const fs = require('fs'),
   http = require('http'),
   assert = require('assert/strict')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-const profile = fs.mkdtempSync(path.join(require('os').tmpdir(), 'earth-check-'))
+const basePath = '/MEBUKU-SDGsapp/'
+const profile = fs.mkdtempSync(path.join(require('os').tmpdir(), 'mebuku-check-'))
 const server = http.createServer((req, res) => {
-  const file = req.url.replace(/^\/earth-renew-vite\//, '') || 'index.html'
+  if (!req.url.startsWith(basePath)) {
+    res.writeHead(404)
+    return res.end()
+  }
+  const file = req.url.slice(basePath.length) || 'index.html'
   if (!/^(index\.html|mebuku\.svg|assets\/[\w-]+\.(js|css))$/.test(file)) {
     res.writeHead(404)
     return res.end()
@@ -84,7 +89,7 @@ server.listen(0, '127.0.0.1', async () => {
       await sleep(120)
     }
     await send('Page.navigate', {
-      url: 'http://127.0.0.1:' + server.address().port + '/earth-renew-vite/',
+      url: 'http://127.0.0.1:' + server.address().port + basePath,
     })
     await sleep(1500)
     assert(await js('document.title.startsWith("めぶく")'))
@@ -177,7 +182,7 @@ server.listen(0, '127.0.0.1', async () => {
       const { createServer } = await import('vite')
       dev = await createServer({ server: { host: '127.0.0.1', port: 0, strictPort: false } })
       await dev.listen()
-      const base = 'http://127.0.0.1:' + dev.httpServer.address().port + '/earth-renew-vite/'
+      const base = 'http://127.0.0.1:' + dev.httpServer.address().port + dev.config.base
       const capture = async (name) => {
         if (process.argv.includes('--screenshots'))
           fs.writeFileSync(
