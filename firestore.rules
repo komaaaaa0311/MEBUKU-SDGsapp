@@ -8,10 +8,14 @@ service cloud.firestore {
       }
       allow get: if owner();
       allow create, update: if owner()
-        && request.resource.data.keys().hasOnly(['record'])
+        && request.resource.data.keys().hasOnly(['record','backup'])
         && request.resource.data.record is string
-        && request.resource.data.record.size() <= 200
-        && request.resource.data.record.matches('ER1[.][0-9]+[.][0-9]+[.][A-Za-z0-9_-]*([.][0-9]+)?[.][a-z0-9]+');
+        && valid(request.resource.data.record)
+        && (!('backup' in request.resource.data) || valid(request.resource.data.backup));
+      function valid(value) {
+        return value is string && value.size() <= 32000
+          && value.matches('ER2[.][a-zA-Z0-9+/=]+[.][a-z0-9]+');
+      }
     }
   }
 }

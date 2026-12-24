@@ -1,143 +1,646 @@
-import config from './firebase-config.json';
-import {balance,plant} from './_lib/progress';
-type Cloud=typeof import('./_lib/cloud');
-const enabled=Object.values(config).every(Boolean);
-import Transfer from './_components/Transfer';
-import React, { useEffect, useState } from 'react';
-import Landscape from './_components/Landscape';
-import Quiz from './_components/Quiz';
-import { questions, goals } from './_data/questions';
-import { getPercent, getStage, initialProgress, loadProgress, recordAnswer, saveProgress, stages, totalPoints, type Progress } from './_lib/progress';
-
-// 未正解の問題を優先して出題し、全問正解後も復習できる。
-const pickQuestion = (p: Progress, previous = '') => {
-  const unseen = questions.filter(q=>!p.mastered.includes(q.id)&&q.id!==previous);
-  const pool = unseen.length ? unseen : questions.filter(q=>q.id!==previous);
-  return pool[Math.floor(Math.random()*pool.length)];
-};
-function App(){
-  const [cloud,setCloud]=useState<Cloud>();
-  const [uid,setUid]=useState('');
-  const [note,setNote]=useState(enabled?'接続中…':'');
-  useEffect(()=>{
-    if(!enabled)return;
-    let stop:(()=>void)|undefined,alive=true;
-    import('./_lib/cloud').then(async api=>{
-      stop=await api.observe(id=>{if(alive){setUid(id);setCloud(api);setNote('');}});
-      if(!alive)stop();
-    }).catch(()=>setNote('同期の準備ができません。ゲストで遊べます。'));
-    return ()=>{alive=false;stop?.()};
-  },[]);
-  if(note==='接続中…')return <main className="main-content">学習記録を確認中…</main>;
-  return <Game key={uid} uid={uid} cloud={cloud} note={note}/>;
-}
-function Game({uid,cloud,note}:{uid:string,cloud?:Cloud,note:string}) {
-  const [playing,play]=useState(false);
-  const [busy,setBusy]=useState(false);
-  const [error,setError]=useState('');
-  const [offline,setOffline]=useState(!navigator.onLine);
-  useEffect(()=>{
-    const update=()=>setOffline(!navigator.onLine);
-    window.addEventListener('online',update);
-    window.addEventListener('offline',update);
-    return ()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update);};
-  },[]);
-  const home=()=>{if(busy)return;play(false);setShowLearn(false);window.scrollTo(0,0);};
-
-  const [progress,setProgress] = useState(initialProgress);
-  const [question,setQuestion] = useState(questions[0]);
-  const [selected,setSelected] = useState<number|null>(null);
-  const [view,setView] = useState(0);
-  const [cleared,setCleared] = useState(false);
-  const [ready,setReady] = useState(false);
-  const [saveOK,setSaveOK] = useState(true);
-  const [showLearn,setShowLearn] = useState(false);
-  const apply=(p:Progress)=>{
-    setProgress(p);setView(getStage(p.points));setQuestion(pickQuestion(p));
-    setSelected(null);setCleared(false);setReady(true);
-  };
-  useEffect(()=>{
-    if(!uid||!cloud){apply(loadProgress());return;}
-    let first=true,alive=true,creating=false;
-    const fail=()=>{if(alive)setError('同期できません。接続や設定を確認して、ページを再読み込みしてね。');};
-    const stop=cloud.listen(uid,p=>{
-      if(!alive)return;
-      if(!p){
-        if(creating)return;
-        creating=true;
-        const guest=loadProgress();
-        const seed=guest.attempts&&confirm('この Google アカウントにはまだ記録がありません。この端末のゲスト記録（'+guest.points+' PT）をコピーしますか？ 自分の記録だけを選んでね。')?guest:initialProgress;
-        cloud.update(uid,()=>seed,true).catch(fail);
-      }else if(first){first=false;apply(p);}
-      else {setProgress(p);setView(getStage(p.points));}
-    },fail);
-    return ()=>{alive=false;stop();};
-  },[uid,cloud]);
-  async function commit(fn:(p:Progress)=>Progress){
-    if(busy||!ready)return;
-    setBusy(true);setError('');
-    try{
-      const p=uid&&cloud?await cloud.update(uid,fn):fn(progress);
-      if(!uid)setSaveOK(saveProgress(p));
-      setProgress(p);return p;
-    }catch{setError('保存できませんでした。通信と残高を確認して、もう一度試してね。');}
-    finally{setBusy(false);}
+import { useEffect, useState } from 'react'
+import { encode } from './_lib/transfer'
+import config from './firebase-config.json'
+import { questions, type Question } from './_data/questions'
+import {
+  initialProgress,
+  loadProgress,
+  saveProgress,
+  stages,
+  start,
+  totalPoints,
+  getStage,
+  getPercent,
+  earned,
+  recordAnswer,
+  merge,
+  type Progress,
+} from './_lib/progress'
+import Guide from './_components/Guide'
+import Landscape from './_components/Landscape'
+import Result from './_components/Result'
+import Quiz from './_components/Quiz'
+import Transfer from './_components/Transfer'
+import { Garden, type Commit } from './_components/Notebook'
+type Cloud = typeof import('./_lib/cloud')
+const enabled = Object.values(config).every(Boolean)
+const pages = ['ホーム', 'マイ森', '保存']
+const stamp = (p: Progress) => (p.saved ? new Date(p.saved).toLocaleString('ja-JP') : '日時なし')
+const info = (p: Progress) =>
+  p.points +
+  ' PT ／ ' +
+  p.coins +
+  ' どんぐり ／ 木 ' +
+  p.trees +
+  ' 本 ／ ' +
+  p.mastered.length +
+  ' 問正解済み　' +
+  stamp(p)
+function demoProgress(): Progress | undefined {
+  const code = new URLSearchParams(location.search).get('test')?.toUpperCase()
+  const presets: Record<string, number> = {
+    TOWN: 140,
+    RIVER: 340,
+    FOREST: 590,
+    MOUNTAIN: 840,
+    OCEAN: 1140,
+    MAX: 1150,
   }
-  const active=getStage(progress.points);
-  const percent=getPercent(progress.points,view);
-  const complete=progress.points>=totalPoints;
-  const answer=async(index:number)=>{
-    if(selected!==null || !ready) return;
-    const updated=await commit(p=>recordAnswer(p,question.id,index===question.answer));if(!updated)return;
-    setSelected(index);
-    const stageCleared=getStage(updated.points)>active || (progress.points<totalPoints && updated.points>=totalPoints);
-    setCleared(stageCleared); setView(active);
-  };
-  const next=()=>{setQuestion(pickQuestion(progress,question.id));setSelected(null);setCleared(false);setView(active);};
-  const reset=async()=>{
-    if(!confirm((uid?'同じアカウントの全端末':'この端末のゲスト')+'の学習記録とマイ森を消しますか？'))return;
-    const p=await commit(()=>initialProgress);
-    if(p){apply(p);home();}
-  };
-  const trees=progress.trees??0;
-  const garden=<section className="garden">
-    <div><div className="eyebrow">MY FOREST</div><h2>マイ森　{trees} 本</h2>
-    <p>{complete?'600 PT をこえた分で、アプリの中に木を植えよう。':'町・森・海を回復すると、600 PT をこえた分で木を植えられるよ。'}</p>
-    <b>使えるポイント　{balance(progress)} PT</b></div>
-    <div><div className="grove" aria-hidden="true">{trees===0?'🌱':Array.from({length:1+(trees-1)%10},(_,i)=>['🌳','🌲','🌸'][i%3]).join('')}</div>
-    <button className="primary" disabled={busy||balance(progress)<30} onClick={()=>commit(plant)}>木を植える　30 PT</button></div>
-  </section>;
-  return <div className="app-shell">
-    <header className="site-header"><a className="brand" href="#top" onClick={home} aria-label="Earth Renew ホーム"><span className="brand-icon"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" strokeWidth="1.6"/><path d="M5 19Q13 19 17 9Q23 10 25 5Q29 23 16 25Q9 25 5 19Z" fill="currentColor"/><path d="M11 24Q17 18 23 11" stroke="#f7f4e9" fill="none" strokeWidth="1.5"/></svg></span><span>earth<span className="brand-accent">renew</span><small>SDGs LEARNING APP</small></span></a><div className="header-right shrink-0"><span className="save-label"><i className={saveOK?'':'save-error'}/>{busy?'保存中…':uid?(offline||error?'同期を確認':ready?'自動同期':'接続中…'):saveOK?'端末に保存':'保存できません'}</span><button className="text-button" onClick={()=>setShowLearn(v=>!v)}>{showLearn?(playing?'クイズに戻る':'ホームへ'):'SDGsを学ぶ'}</button></div></header>
-    <main id="top" className="main-content min-w-0">
-      <div className="account">
-      {playing&&<button onClick={home} disabled={busy} className="text-button">ホームへ</button>}
-      <span>{uid?'Google 連携中 ・ 共有端末では最後にログアウトしてね':note||'ゲスト ・ この端末だけに保存'}</span>
-      {cloud&&!playing&&<button className="text-button" disabled={busy} onClick={()=>{setError('');(uid?cloud.logout():cloud.login()).catch(()=>setError('ログイン状態を変更できません。ポップアップの許可と設定を確認してね。'));}}>{uid?'ログアウト':'Google でログインして同期'}</button>}
-    </div>
-    {uid&&offline&&<p role="alert">オフラインです。同期して遊ぶには、インターネットにつないでね。</p>}
-    {error&&<p role="alert">{error}</p>}
-    {!ready?<p>記録を読み込んでいます… <button className="text-button" onClick={()=>location.reload()}>再読み込み</button></p>:<>
-    {(playing||showLearn)&&<section className="intro"><div><div className="eyebrow intro-kicker"><span/> SMALL STEPS, BIG CHANGE.</div><h1>知ることから、<br className="mobile-break"/>世界を変えよう。</h1><p>クイズに答えて、町・森・海を少しずつきれいにしよう。</p></div><div className="points"><small>あなたの回復ポイント</small><div><span>{progress.points.toLocaleString()}</span> <b>PT</b></div><small>{progress.correct} 回正解</small></div></section>}
-      {showLearn?<section className="learning"><div className="eyebrow">THE 17 GOALS</div><h2>SDGsの17の目標</h2><p>2030年までに、世界のみんなが安心して暮らせるようにする目標だよ。</p><div className="goal-grid">{goals.map(g=><article key={g.id} className="learn-card"><span className="goal-number" style={{background:g.color}}>{g.id}</span><h3>{g.name}</h3><p>{g.summary}</p><p className="action">私たちにできること：{g.action}</p></article>)}</div><a href="https://sdgs.un.org/goals" target="_blank" rel="noreferrer">国連 SDGs 公式情報 ↗</a></section>:!playing?<><section className="welcome">
-    <div><div className="eyebrow">EARTH RENEW　 /　 SDGs クイズ</div>
-    <h1>クイズで、地球に<br/>緑を取り戻そう。</h1>
-    <p>正解すると 10 PT。町、森、海の景色が少しずつ変わるよ。</p>
-    <button className="primary" onClick={()=>{if(selected===null){setView(active);setQuestion(pickQuestion(progress));}play(true);window.scrollTo(0,0)}}>{progress.attempts?'つづきから遊ぶ':'クイズを始める'}<span>→</span></button>
-    <strong>{progress.points} PT　・　{progress.mastered.length} / {questions.length} 問正解済み</strong></div>
-    <div className="preview"><Landscape stage={active} percent={progress.attempts?getPercent(progress.points,active):100}/><small>{progress.attempts?stages[active].name+'の回復率 '+getPercent(progress.points,active)+'%':'回復した町のイメージ'}</small></div>
-    </section>{garden}</>:<>
-      <nav className="stage-nav" aria-label="回復エリア">{stages.map((s,i)=>{const done=getPercent(progress.points,i)===100;return <button key={s.en} className={`stage-tab ${view===i?'active':''}`} disabled={i>active} onClick={()=>setView(i)}><span className="stage-index" style={{background:view===i?s.color:undefined}}>{done?'✓':`0${i+1}`}</span><span className="stage-name">{s.name}<small>{s.en}</small></span><span className="stage-status">{done?'回復完了':i>active?'未解放':`${getPercent(progress.points,i)}%`}</span></button>;})}</nav>
-      <div className="game-grid">
-        <section className="scene-card" aria-label="環境回復の様子"><div className="scene-title"><div><span className="eyebrow">AREA 0{view+1} / {stages[view].en}</span><h2>{['町に緑を取り戻す','森に命を取り戻す','海に輝きを取り戻す'][view]}</h2></div><div className="percent"><strong>{percent}</strong><span>%</span></div></div><div className="art-wrap"><Landscape stage={view} percent={percent}/><span className="art-label">{percent===100?'RESTORED':percent===0?'BEFORE':'RESTORING'} <span>·</span> {stages[view].en}</span></div><div className="scene-bottom"><div className="progress-track" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} aria-label={`${stages[view].name}の回復率`}><div style={{width:`${percent}%`,background:stages[view].color}}/></div><div className="progress-caption"><span>{percent===100?'回復完了！':stages[view].description}</span><span>{percent===100?'200 / 200':`${percent*2} / 200`} PT</span></div>{complete?<div className="milestone">町・森・海がすべてきれいになったよ！ これからも学び続けよう。</div>:cleared&&percent===100?<div className="milestone">エリアきれいになったよ！ 次のエリアに進もう。</div>:null}</div></section>
-        <Quiz busy={busy} question={question} selected={selected} onAnswer={answer} onNext={next} number={progress.attempts+(selected===null?1:0)} stageCleared={cleared&&!complete}/>
+  if (!code || !Object.hasOwn(presets, code)) return
+  const points = presets[code]
+  const correct = points / 10
+  return {
+    ...initialProgress,
+    points,
+    correct,
+    attempts: correct + 3,
+    coins: 9999,
+    mastered: questions.slice(0, correct).map((q) => q.id),
+    wrong: questions.slice(correct, correct + 3).map((q) => q.id),
+  }
+}
+
+export default function App() {
+  if (import.meta.env.DEV && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+    const demo = demoProgress()
+    if (demo) return <Game uid="" demo={demo} />
+  }
+  return <ConnectedApp />
+}
+
+function ConnectedApp() {
+  const [cloud, setCloud] = useState<Cloud>()
+  const [uid, setUid] = useState('')
+  const [waiting, wait] = useState(enabled)
+  useEffect(() => {
+    if (!enabled) return
+    let stop: (() => void) | undefined
+    import('./_lib/cloud')
+      .then(async (api) => {
+        stop = await api.observe((id) => {
+          setUid(id)
+          setCloud(api)
+          wait(false)
+        })
+      })
+      .catch(() => wait(false))
+    return () => stop?.()
+  }, [])
+  return waiting ? <main>接続中…</main> : <Game key={uid} uid={uid} cloud={cloud} />
+}
+function Game({ uid, cloud, demo }: { uid: string; cloud?: Cloud; demo?: Progress }) {
+  const [p, set] = useState(initialProgress)
+  const [backup, setBackup] = useState<Progress>()
+  const [guest, setGuest] = useState<Progress>()
+  const [ready, setReady] = useState(false)
+  const [busy, lock] = useState(false)
+  const [error, warn] = useState('')
+  const [notice, notify] = useState('')
+  const [remember, keep] = useState(false)
+  const [page, go] = useState(0)
+  const [dismissed, dismiss] = useState(false)
+  const [view, look] = useState<number>()
+  const [round, ask] = useState<{
+    q: Question
+    review: boolean
+    index?: number
+    cleared?: boolean
+    gain?: number
+    coins?: number
+    stage: number
+    no: number
+  }>()
+  const [online, connect] = useState(navigator.onLine)
+  const importKey = 'earth-renew-import-' + uid
+  const [imported, markImported] = useState('')
+  useEffect(() => {
+    const update = () => {
+      connect(navigator.onLine)
+    }
+
+    window.addEventListener('online', update)
+    window.addEventListener('offline', update)
+    return () => {
+      window.removeEventListener('online', update)
+      window.removeEventListener('offline', update)
+    }
+  }, [])
+  useEffect(() => {
+    if (demo) {
+      set(demo)
+      setReady(true)
+      return
+    }
+    try {
+      const local = loadProgress()
+      if (uid) {
+        setGuest(local)
+        markImported(localStorage.getItem(importKey) ?? '')
+      } else {
+        set(local)
+        setReady(true)
+        try {
+          if (localStorage.getItem('earth-renew-kids-v2-backup')) setBackup(loadProgress(true))
+        } catch {
+          warn('バックアップを読み込めません。')
+        }
+      }
+    } catch {
+      warn('端末の記録を読めません。ブラウザの保存設定を確認してください。')
+    }
+    if (uid && cloud) {
+      const refresh = (event: StorageEvent) => {
+        if (event.key === 'earth-renew-kids-v2') {
+          try {
+            setGuest(loadProgress())
+            dismiss(false)
+          } catch {
+            warn('ゲスト記録を読み込めません。')
+          }
+        }
+      }
+      window.addEventListener('storage', refresh)
+      const stop = cloud.listen(
+        uid,
+        (value, b) => {
+          set(value)
+          setBackup(b)
+          setReady(true)
+        },
+        () => warn('同期できません。接続を確認して再読み込みしてください。'),
+      )
+      return () => {
+        stop()
+        window.removeEventListener('storage', refresh)
+      }
+    }
+  }, [uid, cloud, demo])
+  const commit: Commit = async (fn, protect = false) => {
+    if (busy || !ready) return
+    lock(true)
+    warn('')
+    const change = (c: Progress) => ({ ...fn(c), saved: Date.now() })
+    try {
+      const next = uid && cloud ? await cloud.update(uid, change, p, protect) : change(p)
+      if (!uid && !demo) {
+        if (JSON.stringify(loadProgress()) !== JSON.stringify(p)) {
+          warn('別のタブで記録が変わりました。再読み込みしてください。')
+          return
+        }
+        saveProgress(next, protect ? p : undefined)
+      }
+      if (protect) setBackup(p)
+      set(next)
+      return next
+    } catch (err) {
+      const code = (err as { code?: string })?.code
+      warn(
+        code === 'permission-denied'
+          ? 'Google への保存が拒否されました。ゲストの記録は残っているよ。先生やおうちの人にこの画面を見せてね。'
+          : err instanceof Error && err.message === 'changed'
+            ? '別の端末で記録が更新されました。表示を確認してもう一度お試しください。'
+            : uid
+              ? 'Google に保存できませんでした。接続を確認して再度お試しください。'
+              : '端末に保存できません。空き容量を確認してください。',
+      )
+      window.scrollTo(0, 0)
+    } finally {
+      lock(false)
+    }
+  }
+  function navigate(n: number) {
+    notify('')
+    go(n)
+    look(undefined)
+    ask(undefined)
+    window.scrollTo(0, 0)
+  }
+  const active = getStage(p.points),
+    area = view ?? active
+  function begin(review = false) {
+    if (review && !p.wrong.length) {
+      navigate(0)
+      return
+    }
+    let pool = questions.filter((q) => (review ? p.wrong.includes(q.id) : !p.mastered.includes(q.id)))
+    if (!pool.length) pool = questions
+    if (!review) {
+      const local = pool.filter((q) => stages[active].topics.includes(q.goal))
+      if (local.length && Math.random() < 0.65) pool = local
+    }
+    if (pool.length > 1) pool = pool.filter((q) => q.id !== round?.q.id)
+    ask({
+      q: pool[Math.floor(Math.random() * pool.length)],
+      review,
+      stage: active,
+      no: p.attempts + 1,
+    })
+    go(0)
+    look(undefined)
+    window.scrollTo(0, 0)
+  }
+  async function answer(index: number) {
+    if (!round || round.index !== undefined) return
+    const next = await commit((c) => recordAnswer(c, round.q.id, index === round.q.answer, round.review))
+    if (next) {
+      const target = start(round.stage + 1)
+      const cleared = p.points < target && next.points >= target
+      ask({ ...round, index, cleared, gain: next.points - p.points, coins: next.coins - p.coins })
+      if (cleared) return
+      requestAnimationFrame(() =>
+        document.querySelector('.feedback')?.scrollIntoView({ block: 'nearest' }),
+      )
+    }
+  }
+  function restore(value: Progress) {
+    if (!confirm('現在の記録を次の内容に置き換えます。直前の記録を1件だけ残します。\n' + info(value)))
+      return
+    void commit(() => value, true).then((next) => {
+      if (next) {
+        dismiss(true)
+        if (uid) {
+          markImported('')
+          try {
+            localStorage.removeItem(importKey)
+          } catch {}
+        }
+        navigate(0)
+      }
+    })
+  }
+  const merged = guest ? merge(p, guest) : p
+  const changed = JSON.stringify(merged) !== JSON.stringify(p)
+  async function importGuest() {
+    if (!guest || !changed) return
+    try {
+      const latest = loadProgress()
+      if (JSON.stringify(latest) !== JSON.stringify(guest)) {
+        setGuest(latest)
+        warn('端末の記録が変わりました。記録を確かめて、もう一度まとめてね。')
+        return
+      }
+    } catch {
+      warn('ゲスト記録を読み込めません。端末の保存設定を確認してください。')
+      return
+    }
+    if (
+      !confirm(
+        (cloud?.accountEmail() || 'Google') +
+          ' に自分の記録をまとめていい？\n' +
+          info(merged) +
+          '\nまとめる前のGoogleの記録は1つだけ残しておくよ。',
+      )
+    )
+      return
+    const saved = await commit(() => merged, true)
+    if (saved) {
+      const signature = encode(guest).split('.').at(-1)!
+      markImported(signature)
+      try {
+        localStorage.setItem(importKey, signature)
+      } catch {
+        /* Cloud save already succeeded. */
+      }
+      dismiss(true)
+      navigate(0)
+      notify('記録をまとめたよ！' + saved.points + ' PT・正解済み ' + saved.mastered.length + ' 問')
+    }
+  }
+  const compare =
+    uid &&
+    guest &&
+    (guest.attempts > 0 || guest.coins > 0 || guest.trees > 0) &&
+    (page === 2 ||
+      (!dismissed &&
+        page === 0 &&
+        !round &&
+        changed &&
+        imported !== encode(guest).split('.').at(-1))) ? (
+      <section className="compare">
+        {changed ? (
+          <>
+            <h2>この端末の記録もいっしょにする？</h2>
+            <p>
+              Google　{p.points} PT　／　ゲスト　{guest.points} PT
+            </p>
+            <p>
+              高いほうの点数を残して、 <strong>{merged.points} PT</strong>
+              。解いた問題をひとつにまとめて、
+              {merged.plots === guest.plots ? 'ゲスト' : 'Google'}
+              の森とどんぐりを使うよ。ゲストの記録はこの端末にも残るよ。
+            </p>
+            <div className="actions">
+              <button className="merge" onClick={importGuest}>
+                自分の記録をまとめる
+              </button>
+              {page === 0 && <button onClick={() => dismiss(true)}>あとで</button>}
+            </div>
+          </>
+        ) : (
+          <p>ゲストから追加できる記録はありません。</p>
+        )}
+      </section>
+    ) : null
+  const scene = round?.stage ?? area
+  const percent = getPercent(p.points, scene)
+  const landscape = (
+    <section className="vista">
+      <Landscape stage={scene} percent={percent} />
+      <div className="caption">
+        <strong>
+          {stages[scene].name}　{percent}%
+        </strong>
+        <progress
+          aria-label="回復率"
+          max={100}
+          value={percent}
+          style={{ accentColor: stages[scene].color }}
+        />
+        {earned(p.points, scene)} / {stages[scene].cost} PT
       </div>
-      <section className="bottom-strip"><div><span className="eyebrow">YOUR JOURNEY</span><strong>{progress.mastered.length}<small> / {questions.length} 問を正解済み</small></strong></div><div><span className="eyebrow">ACCURACY</span><strong>{progress.attempts?Math.round(progress.correct/progress.attempts*100):0}<small>% 正答率</small></strong></div><div className="bottom-message"><span className="eyebrow">ONE ANSWER, ONE CHANGE.</span><p>{complete?'30 PT でマイ森に木を植えよう。':'20回正解するごとに、次の風景へ。'}</p></div></section>{complete&&garden}</>}
-    {!uid&&!playing&&!showLearn && <Transfer progress={progress} restore={p=>{
-      if(!saveProgress(p))return false;
-      setProgress(p);setQuestion(pickQuestion(p));setSelected(null);setCleared(false);
-      setView(getStage(p.points));setSaveOK(true);setShowLearn(false);return true;
-    }}/>}</>}</main><footer><span>EARTH RENEW.　学ぶ、守る、つなぐ。</span><button disabled={busy||!ready} onClick={reset}>学習記録をリセット</button></footer>
-  </div>;
-};
-export default App;
+    </section>
+  )
+  const guideTopic = () => {
+    if (compare && changed) return 'merge'
+    if (round) {
+      if (round.index === undefined) return 'quiz'
+      return round.gain ? 'earned' : 'mistake'
+    }
+    if (page === 2) return uid ? 'signed' : 'guest'
+    if (page === 1) return Object.keys(p.plots).length ? 'move' : 'garden'
+    return 'home'
+  }
+  const auth = cloud && (
+    <div className="actions">
+      {!uid && (
+        <label>
+          <input type="checkbox" checked={remember} onChange={(e) => keep(e.target.checked)} />
+          次もログインしたままにする（自分専用の端末だけ）
+        </label>
+      )}
+      <button
+        onClick={() => {
+          lock(true)
+          ;(uid ? cloud.logout() : cloud.login(remember))
+            .catch(() =>
+              warn('ログインやログアウトができなかったよ。先生やおうちの人に画面を見せてね。'),
+            )
+            .finally(() => lock(false))
+        }}
+      >
+        {uid ? 'ログアウト' : 'Google でログイン'}
+      </button>
+    </div>
+  )
+  return (
+    <div className="shell">
+      <header>
+        <button className="logo" aria-label="めぶく ホームへ" disabled={busy} onClick={() => navigate(0)}>
+          <img src={import.meta.env.BASE_URL + 'mebuku.svg'} alt="" width="44" height="44" />
+          <span>めぶく<span className="roman">MEBUKU</span></span>
+        </button>
+        <div>
+          <b>{p.coins} どんぐり</b>　{p.points} PT
+        </div>
+      </header>
+      <main>
+        {import.meta.env.DEV && demo ? (
+          <div className="status">
+            <strong>動作確認中・保存なし</strong>
+            <a href={location.pathname}>通常モードに戻る</a>
+          </div>
+        ) : (
+          <div className="status">
+            <span>
+              {busy
+                ? '処理中…'
+                : uid
+                  ? !online
+                    ? 'オフライン'
+                    : ready
+                      ? 'Google に保存'
+                      : '接続中…'
+                  : 'ゲスト・この端末に保存'}
+            </span>
+            <button disabled={busy} onClick={() => navigate(2)}>
+              {uid ? 'アカウント・ログアウト' : 'ログイン・保存'}
+            </button>
+          </div>
+        )}
+        {notice && (
+          <p className="notice" role="status">
+            {notice}
+          </p>
+        )}
+        {error && <p role="alert">{error}</p>}
+        <fieldset disabled={busy}>
+          {!ready ? (
+            <>
+              <p>学習記録を確認中…</p>
+              <button onClick={() => location.reload()}>再読み込み</button>
+              {auth}
+            </>
+          ) : (
+            <>
+              {!round?.cleared && <Guide topic={guideTopic()} />}
+              {compare}
+              {round?.cleared ? (
+                <Result
+                  stage={round.stage}
+                  gain={round.gain!}
+                  coins={round.coins!}
+                  explanation={round.q.explanation}
+                  onNext={() => (round.stage === stages.length - 1 ? navigate(1) : begin())}
+                  onHome={() => navigate(0)}
+                />
+              ) : round ? (
+                <div className="columns play">
+                  <div>
+                    {landscape}
+                    <p role="status">
+                      {round.index !== undefined
+                        ? '獲得　' + round.coins + ' どんぐり'
+                        : round.review
+                          ? '間違えた問題　残り ' + p.wrong.length + ' 問'
+                          : '初正解で 10 PT と 5 どんぐり'}
+                    </p>
+                    <button onClick={() => navigate(0)}>終了してホームへ</button>
+                  </div>
+                  <Quiz
+                    key={round.no}
+                    busy={busy}
+                    question={round.q}
+                    selected={round.index ?? null}
+                    reward={round.gain ?? (p.mastered.includes(round.q.id) ? 5 : 10)}
+                    onAnswer={answer}
+                    onNext={() => begin(round.review)}
+                    number={round.no}
+                    finished={round.review && !p.wrong.length}
+                  />
+                </div>
+              ) : page === 0 ? (
+                <>
+                  <div className="tabs">
+                    {stages.map((s, i) => (
+                      <button
+                        key={s.name}
+                        aria-pressed={area === i}
+                        disabled={i > active}
+                        onClick={() => look(i)}
+                      >
+                        {s.name}
+                        <small>{i > active ? start(i) + ' PT' : getPercent(p.points, i) + '%'}</small>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="columns">
+                    {landscape}
+                    <section className="lead">
+                      <h1>
+                        {p.points >= totalPoints
+                          ? 'すべての景色が回復！'
+                          : stages[active].name +
+                            'の回復まであと ' +
+                            (start(active + 1) - p.points) +
+                            ' PT'}
+                      </h1>
+                      <p>
+                        {p.mastered.length} / {questions.length} 問正解済み　木 {p.trees} 本
+                      </p>
+                      <button className="primary" onClick={() => begin()}>
+                        {p.attempts ? 'クイズを続ける' : 'クイズを始める'} <span>→</span>
+                      </button>
+                      {!!p.wrong.length && (
+                        <button className="review" onClick={() => begin(true)}>
+                          間違えた問題を復習（{p.wrong.length} 問）
+                        </button>
+                      )}
+                    </section>
+                  </div>
+                </>
+              ) : page === 1 ? (
+                <Garden p={p} commit={commit} />
+              ) : (
+                <>
+                  {import.meta.env.DEV && !uid && (
+                    <details>
+                      <summary>開発用コード</summary>
+                      <form method="get">
+                        <label>
+                          動作確認コード{' '}
+                          <input
+                            name="test"
+                            required
+                            pattern="TOWN|RIVER|FOREST|MOUNTAIN|OCEAN|MAX"
+                            placeholder="MAX"
+                          />
+                        </label>
+                        <button>テスト開始</button>
+                      </form>
+                      <p>半角大文字で入力。通常のゲスト記録とGoogleには保存しません。</p>
+                    </details>
+                  )}
+                  <h1>{uid ? '記録とログアウト' : '記録を残すには？'}</h1>
+                  <section className="account-info">
+                    {uid ? (
+                      <>
+                        <h2>ログイン中のアカウント</h2>
+                        <p>{cloud?.accountEmail()}</p>
+                        <p>自分のアカウントとちがうときは、記録をまとめずにログアウトしよう。</p>
+                      </>
+                    ) : (
+                      <>
+                        <h2>このまま遊ぶ（ゲスト）</h2>
+                        <p>
+                          記録は今使っているブラウザに残るよ。同じ端末を使う人にも見えるから気をつけてね。
+                        </p>
+                        <button onClick={() => navigate(0)}>ホームに戻る</button>
+                        {cloud && (
+                          <>
+                            <h2>ほかの端末でも続ける（Google）</h2>
+                            <ol>
+                              <li>学校では先生に、家ではおうちの人に、使っていいアカウントを聞こう。</li>
+                              <li>
+                                「Google
+                                でログイン」を押して、自分のアカウントを選ぼう。パスワードは人に教えないでね。
+                              </li>
+                              <li>記録をまとめるか聞かれたら、自分が遊んだ記録のときだけまとめよう。</li>
+                            </ol>
+                            <p>
+                              <strong>学校やみんなで使う端末では、下のチェックを入れないでね。</strong>
+                              終わったら「保存」からログアウトしよう。
+                            </p>
+                          </>
+                        )}
+                      </>
+                    )}
+                    {auth}
+                  </section>
+                  <p className="save-summary">{info(p)}</p>
+                  {!uid && (
+                    <Transfer
+                      progress={p}
+                      restore={(value) => {
+                        try {
+                          if (JSON.stringify(loadProgress()) !== JSON.stringify(p)) return false
+                          const next = { ...value, saved: Date.now() }
+                          saveProgress(next, p)
+                          setBackup(p)
+                          set(next)
+                          return true
+                        } catch {
+                          return false
+                        }
+                      }}
+                    />
+                  )}
+                  <details>
+                    <summary>大人といっしょに使う（記録を戻す・消す）</summary>
+                    <p>
+                      記録をまとめたり、植え替えたり、記録を消したりする前の状態を1つだけ残しているよ。戻すと今の記録と入れ替わるよ。
+                    </p>
+                    {backup ? (
+                      <>
+                        <p>{info(backup)}</p>
+                        <button onClick={() => restore(backup)}>この記録を復元（もとに戻す）</button>
+                      </>
+                    ) : (
+                      <p>まだありません。</p>
+                    )}
+                    <hr />
+                    <button
+                      className="danger"
+                      onClick={() => {
+                        if (
+                          confirm(
+                            (uid ? '同じアカウントの全端末' : 'この端末のゲスト') +
+                              'の記録をリセットしますか？',
+                          )
+                        )
+                          void commit(() => initialProgress, true)
+                      }}
+                    >
+                      学習記録をリセット
+                    </button>
+                  </details>
+                </>
+              )}
+            </>
+          )}
+        </fieldset>
+      </main>
+      <nav>
+        {(import.meta.env.DEV && demo ? pages.slice(0, 2) : pages).map((name, i) => (
+          <button
+            key={name}
+            disabled={busy}
+            aria-current={page === i ? 'page' : undefined}
+            onClick={() => navigate(i)}
+          >
+            {name}
+          </button>
+        ))}
+      </nav>
+    </div>
+  )
+}
