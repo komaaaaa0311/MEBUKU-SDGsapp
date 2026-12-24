@@ -1,5 +1,5 @@
 # 実際の公開URL
-
+https://komaaaaa0311.github.io/MEBUKU-SDGsapp/
 # めぶく（MEBUKU）の更新方法
 ## まず試す
 
